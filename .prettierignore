@@ -7,3 +7,6 @@ bun.lockb
 
 # Miscellaneous
 /static/
+
+# Rust side (formatted by cargo fmt)
+/src-tauri/
