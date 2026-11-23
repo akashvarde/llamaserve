@@ -3,8 +3,8 @@
 Desktop launcher and monitor for a local `llama-server` (llama.cpp).
 Built with Tauri v2 (Rust) + SvelteKit 3 (Svelte 5, TypeScript) + Tailwind CSS v4.
 
-> Status: **Module 1, scaffold.** The app opens one blank window. Nothing else yet.
-> The full step-by-step history is in [`docs/DEVLOG.md`](docs/DEVLOG.md).
+> Status: **Module 7.** Hardware bar, 3-step flow (Runtime → Models → Server) with live server status and one-click Start/Stop in the step bar, chat-template detection, real Start/Stop with live logs, Peach dark/light themes. llama-server is always stopped when the app closes.
+> The full step-by-step history is in [`docs/DEVLOG.md`](docs/DEVLOG.md). Setting up from zero on Windows: [`docs/SETUP-WINDOWS.md`](docs/SETUP-WINDOWS.md).
 
 ## Prerequisites (Windows)
 
@@ -41,46 +41,53 @@ npm run tauri build    # release build + installers (src-tauri/target/release/bu
 
 ```
 llamaserve/
+├── data/                    # settings.json + presets.json (dev only, git-ignored; release: next to the .exe)
 ├── docs/
-│   └── DEVLOG.md            # every step we take, in order — update it each time
+│   ├── DEVLOG.md            # every step we take, in order
+│   └── SETUP-WINDOWS.md     # dev toolchain from zero
 ├── src/                     # FRONTEND (SvelteKit, runs inside the webview)
-│   ├── app.html             # HTML shell
-│   ├── app.d.ts             # global TS types
-│   ├── lib/                 # shared frontend code, imported as #lib/...
-│   │   └── index.ts
-│   └── routes/              # pages (file-based routing)
-│       ├── +layout.ts       # ssr = false → SPA mode (required by Tauri)
-│       ├── +layout.svelte   # root layout, loads layout.css
-│       ├── +page.svelte     # "/" — blank for now
-│       └── layout.css       # Tailwind entry (@import 'tailwindcss')
-├── src-tauri/               # BACKEND (Rust, the native app process)
+│   ├── app.html
+│   ├── lib/                 # shared code, imported as #lib/...
+│   │   ├── api/             # types.ts (mirrors Rust structs), backend.ts + hardware.ts (invoke wrappers)
+│   │   ├── stores/          # app.svelte.ts: one app state + step statuses
+│   │   ├── components/      # HardwareBar, Stepper, Guide, ThemePicker, ServerSettingsRow, common/ (Button, Panel)
+│   │   ├── utils.ts         # cn() (shadcn standard)
+│   │   ├── helpers.ts       # baseName, inputClass
+│   │   └── format.ts        # formatBytes
+│   └── routes/              # one folder per page
+│       ├── +layout.svelte   # header, hardware bar, stepper, footer
+│       ├── +layout.ts       # ssr = false (SPA mode, required by Tauri)
+│       ├── +page.ts         # "/" → /runtime
+│       ├── layout.css       # Tailwind + theme tokens (shadcn naming)
+│       └── runtime/ models/ server/   # one page per step (server = settings + launch + presets + console)
+├── src-tauri/               # BACKEND (Rust)
 │   ├── src/
-│   │   ├── main.rs          # entry point → calls lib::run()
-│   │   └── lib.rs           # Tauri builder: plugins, commands, setup
-│   ├── capabilities/
-│   │   └── default.json     # permissions the frontend gets (Tauri v2 security)
-│   ├── icons/               # app icons (placeholder Tauri icons for now)
-│   ├── build.rs
+│   │   ├── main.rs          # entry → lib::run()
+│   │   ├── lib.rs           # Tauri builder: plugins, state, command list
+│   │   ├── commands/        # thin #[tauri::command] wrappers
+│   │   ├── config/          # settings/presets, data folder, atomic save
+│   │   ├── hardware/        # CPU/RAM (sysinfo), NVIDIA (NVML, runtime-loaded)
+│   │   ├── runtime/         # find llama-server / llama in a folder
+│   │   ├── models/          # recursive GGUF scan
+│   │   ├── launch/          # checks + args builder (dry run and real start share it)
+│   │   └── process/         # start/stop llama-server, logs, /health, Windows job object
+│   ├── capabilities/default.json   # frontend permissions (core, dialog)
 │   ├── Cargo.toml
-│   └── tauri.conf.json      # window, bundle, build settings
-├── static/                  # files served as-is (robots.txt)
-├── vite.config.ts           # Vite + SvelteKit + Tailwind config (SvelteKit 3: no svelte.config.js)
-├── package.json             # npm scripts, deps, #lib import alias, app version
-└── eslint / prettier / tsconfig
+│   └── tauri.conf.json
+├── vite.config.ts           # Vite + SvelteKit + Tailwind (SvelteKit 3: no svelte.config.js)
+└── package.json             # scripts, deps, #lib alias, app version
 ```
 
-### Where future modules will go (planned, not created yet)
+### Rules of thumb
 
-Folders get created only when a module needs them.
+| Adding…                      | Goes in                                                                                           |
+| ---------------------------- | ------------------------------------------------------------------------------------------------- |
+| Rust logic for a new feature | `src-tauri/src/<feature>/mod.rs` (with unit tests at the bottom)                                  |
+| Something the UI calls       | a thin wrapper in `commands/mod.rs` + register it in `lib.rs` + a typed wrapper in `src/lib/api/` |
+| App state / persistence      | a method on the store in `src/lib/stores/app.svelte.ts`                                           |
+| A new page                   | `src/routes/<name>/+page.svelte`                                                                  |
 
-| Layer                | Location                         | Example contents                                 |
-| -------------------- | -------------------------------- | ------------------------------------------------ |
-| Rust feature modules | `src-tauri/src/<feature>/mod.rs` | `config/`, `models/`, `process/`, `metrics/`     |
-| Rust → UI commands   | `src-tauri/src/commands/`        | thin `#[tauri::command]` wrappers per feature    |
-| UI components        | `src/lib/components/`            | app components; `ui/` holds shadcn-svelte output |
-| Typed backend calls  | `src/lib/api/`                   | `invoke()` wrappers so pages never call Rust raw |
-| UI state             | `src/lib/stores/`                | Svelte 5 rune-based state (`*.svelte.ts`)        |
-| Tabs/pages           | `src/routes/<tab>/+page.svelte`  | dashboard, models, server, history, settings     |
+Rust tests: `cd src-tauri && cargo test`.
 
 ## Versioning
 

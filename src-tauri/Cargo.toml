@@ -6,7 +6,7 @@ authors = ["Akash Varde"]
 license = ""
 repository = ""
 edition = "2024"
-rust-version = "1.90"
+rust-version = "1.95"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -23,6 +23,12 @@ serde = { version = "1.0", features = ["derive"] }
 log = "0.4"
 tauri = { version = "2.12.7", features = [] }
 tauri-plugin-log = "2"
+sysinfo = "0.40"
+nvml-wrapper = "0.13"
+tauri-plugin-dialog = "2"
+walkdir = "2"
+regex = "1"
+tauri-plugin-opener = "2"
 
 # Smaller release binaries — https://v2.tauri.app/concept/size/
 [profile.release]
@@ -31,3 +37,6 @@ lto = true
 opt-level = "s"
 panic = "abort"
 strip = true
+
+[target."cfg(windows)".dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }

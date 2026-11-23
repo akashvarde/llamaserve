@@ -1,1 +1,1 @@
-<!-- Intentionally blank: Module 1 only opens the app window. -->
+<!-- Redirects to /runtime (see +page.ts). -->
