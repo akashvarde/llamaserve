@@ -1,0 +1,6 @@
+llamaserve
+Copyright 2026 Akash Varde
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+It launches llama.cpp's llama-server (MIT License, https://github.com/ggml-org/llama.cpp),
+which users download separately; llama.cpp is not bundled.
