@@ -152,16 +152,12 @@ impl DataDir {
             let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
             manifest.parent().unwrap_or(manifest).join("data")
         } else {
+            // Portable and installed alike: data lives next to the exe. The installer is
+            // per-user (%LOCALAPPDATA%), so that folder is writable; AppData is only the fallback.
             let exe_dir = std::env::current_exe()
                 .ok()
                 .and_then(|exe| exe.parent().map(Path::to_path_buf))
                 .unwrap_or_else(|| PathBuf::from("."));
-            if exe_dir.join("uninstall.exe").exists() {
-                // Installed via the setup.exe -> keep data out of the install folder.
-                if is_writable(&fallback) {
-                    return Self(fallback);
-                }
-            }
             exe_dir.join("data")
         };
 

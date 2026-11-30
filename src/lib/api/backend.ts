@@ -33,6 +33,15 @@ export const loadSettings = () => safe<Settings>('load_settings', {}, defaultSet
 export const loadPresets = () => safe<Preset[]>('load_presets', {}, []);
 export const getDataDir = () => safe<string>('get_data_dir', {}, '');
 
+/** Opens the data folder in Explorer / Finder. */
+export async function openDataDir(): Promise<void> {
+	try {
+		await invoke<void>('open_data_dir');
+	} catch (err) {
+		console.error('could not open data folder:', err);
+	}
+}
+
 /** 'windows' | 'macos' | 'linux'; '' in a plain browser (npm run dev). */
 export const getPlatform = () => safe<string>('get_platform', {}, '');
 

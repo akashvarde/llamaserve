@@ -48,6 +48,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::get_hardware_info,
             commands::get_data_dir,
+            commands::open_data_dir,
             commands::get_platform,
             commands::load_settings,
             commands::save_settings,

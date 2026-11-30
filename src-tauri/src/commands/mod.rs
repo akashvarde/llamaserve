@@ -41,6 +41,15 @@ pub fn get_data_dir(data: State<'_, DataDir>) -> String {
     data.0.to_string_lossy().into_owned()
 }
 
+/// Opens the data folder in the file manager (Explorer / Finder / ...).
+#[tauri::command]
+pub fn open_data_dir(app: tauri::AppHandle, data: State<'_, DataDir>) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    app.opener()
+        .open_path(data.0.to_string_lossy(), None::<&str>)
+        .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub fn load_settings(data: State<'_, DataDir>) -> Settings {
     config::load(&data.file(SETTINGS_FILE))

@@ -59,8 +59,10 @@ jobs:
           prerelease: false
           releaseBody: |
             ## Download
-            - **llamaserve_x.y.z_x64-setup.exe** - installer (recommended, no admin needed)
-            - **llamaserve_x.y.z_x64-portable.exe** - single exe, keeps its settings in a `data` folder next to it
+            - **…_x64-setup.exe** - installer: Start menu entry, uninstaller, installs WebView2 if missing (no admin needed)
+            - **…_x64-portable.exe** - single exe, no install
+
+            Both keep settings and presets in a `data` folder next to `llamaserve.exe`.
 
             You also need llama.cpp's `llama-server` (any recent build): https://github.com/ggml-org/llama.cpp/releases
 

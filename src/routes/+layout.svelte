@@ -9,7 +9,8 @@
 	import HelpPanel from '#lib/components/HelpPanel.svelte';
 	import ThemePicker from '#lib/components/ThemePicker.svelte';
 	import WindowControls from '#lib/components/WindowControls.svelte';
-	import { BookOpen, Heart } from '@lucide/svelte';
+	import { BookOpen, FolderOpen, Heart } from '@lucide/svelte';
+	import { openDataDir } from '#lib/api/backend.js';
 	import { app } from '#lib/stores/app.svelte.js';
 
 	let { children }: LayoutProps = $props();
@@ -109,7 +110,16 @@
 	{/if}
 
 	<footer class="flex justify-between gap-4 border-t px-6 py-2 text-xs text-muted-foreground">
-		<span class="truncate" title={app.dataDir}>Data: {app.dataDir || '…'}</span>
+		<button
+			type="button"
+			class="flex min-w-0 items-center gap-1.5 hover:text-foreground"
+			title="Your settings, presets and logs live here. Click to open the folder."
+			onclick={() => openDataDir()}
+		>
+			<FolderOpen class="size-3.5 shrink-0" />
+			<span class="shrink-0">Your data:</span>
+			<span class="truncate underline underline-offset-2">{app.dataDir || '…'}</span>
+		</button>
 		{#if app.saveError}<span class="text-destructive">Save failed: {app.saveError}</span>{/if}
 	</footer>
 </div>
