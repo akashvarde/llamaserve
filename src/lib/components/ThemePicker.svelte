@@ -3,7 +3,7 @@
 	import { Moon, Sun } from '@lucide/svelte';
 	import { app } from '#lib/stores/app.svelte.js';
 
-	let dark = $derived(app.settings.theme !== 'light');
+	let dark = $derived(app.settings.theme === 'dark');
 </script>
 
 <button

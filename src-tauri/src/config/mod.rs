@@ -35,7 +35,7 @@ pub struct Settings {
     pub selected_model: Option<String>,
     pub server: ServerSettings,
     pub run: RunSettings,
-    /// UI color theme: "dark" or "light" (Peach). Anything else = dark.
+    /// UI color theme: "dark" or "light" (Peach). Empty or unknown = light (the default).
     pub theme: String,
     /// The "how it works" panel was closed by the user.
     pub guide_dismissed: bool,

@@ -97,7 +97,7 @@ export function defaultSettings(): Settings {
 			mmproj: '',
 			templateFile: ''
 		},
-		theme: 'dark',
+		theme: 'light',
 		guideDismissed: false,
 		launchedOnce: false,
 		lastLaunch: null,

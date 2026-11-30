@@ -6,9 +6,9 @@ export const THEMES = [
 
 export type ThemeId = (typeof THEMES)[number]['id'];
 
-/** Sets <html data-theme="…">. Unknown or old ids fall back to dark. Returns the applied id. */
+/** Sets <html data-theme="…">. Light is the default: only an explicit 'dark' gives dark. */
 export function applyTheme(id: string): ThemeId {
-	const theme: ThemeId = id === 'light' || id === 'peach' ? 'light' : 'dark';
+	const theme: ThemeId = id === 'dark' ? 'dark' : 'light';
 	document.documentElement.dataset.theme = theme;
 	return theme;
 }
