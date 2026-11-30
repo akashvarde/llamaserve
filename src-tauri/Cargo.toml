@@ -1,6 +1,6 @@
 [package]
 name = "llamaserve"
-version = "0.1.0"
+version = "0.2.0"
 description = "Local llama-server launcher and monitor"
 authors = ["Akash Varde"]
 license = "Apache-2.0"

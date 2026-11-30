@@ -2,7 +2,7 @@
 #
 # How to cut a release (details: docs/RELEASING.md):
 #   1. bump "version" in package.json and src-tauri/Cargo.toml
-#   2. git tag v0.1.0 && git push origin v0.1.0
+#   2. git tag v0.2.0 && git push origin v0.2.0
 #   3. wait for this workflow, check the draft on the Releases page, click Publish
 #
 # Nothing here signs the exe yet. Signing gets added once SignPath/Certum is set up.

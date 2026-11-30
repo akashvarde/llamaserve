@@ -35,7 +35,7 @@
 	>
 		<img data-tauri-drag-region src="/llamaserve-icon.svg" alt="" class="size-6" />
 		<span data-tauri-drag-region class="font-semibold">llamaserve</span>
-		<span data-tauri-drag-region class="text-xs text-muted-foreground">v0.1.0</span>
+		<span data-tauri-drag-region class="text-xs text-muted-foreground">v0.2.0</span>
 		<div data-tauri-drag-region class="h-full flex-1"></div>
 		<button
 			type="button"
