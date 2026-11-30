@@ -6,6 +6,9 @@ mod models;
 mod process;
 mod runtime;
 
+#[cfg(test)]
+mod e2e_tests;
+
 use std::sync::Arc;
 use tauri::{Emitter, Manager, RunEvent};
 
@@ -45,11 +48,13 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::get_hardware_info,
             commands::get_data_dir,
+            commands::get_platform,
             commands::load_settings,
             commands::save_settings,
             commands::load_presets,
             commands::save_presets,
             commands::inspect_runtime,
+            commands::find_installed_runtimes,
             commands::scan_models,
             commands::plan_run,
             commands::start_server,

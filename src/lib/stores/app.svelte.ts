@@ -1,11 +1,13 @@
 // Single app-wide state: settings, presets, runtimes, scanned models + step statuses.
 // Every mutation goes through a method here, which also persists to disk.
 import * as api from '#lib/api/backend.js';
+import { getHardwareInfo, type HardwareInfo } from '#lib/api/hardware.js';
 import { applyTheme } from '#lib/themes.js';
 import {
 	defaultSettings,
 	isRunning,
 	stoppedState,
+	type LastLaunch,
 	type LogLine,
 	type ModelFile,
 	type PlanLine,
@@ -37,17 +39,29 @@ function sanitize(s: Settings): Settings {
 class AppState {
 	ready = $state(false);
 	dataDir = $state('');
+	/** 'windows' | 'macos' | 'linux' ('' outside Tauri). Picks the title bar style. */
+	platform = $state('');
 	saveError = $state<string | null>(null);
 
 	settings = $state<Settings>(defaultSettings());
 	presets = $state<Preset[]>([]);
 	runtimeInfo = $state<Record<string, RuntimeInfo>>({});
+	/** llama.cpp commands found on PATH that are not added yet (shown as "Found · Use this"). */
+	installedRuntimes = $state<RuntimeInfo[]>([]);
 	models = $state<ModelFile[]>([]);
 	scanning = $state(false);
 
 	server = $state<ServerState>(stoppedState());
 	consoleLines = $state<ConsoleLine[]>([]);
 	busy = $state(false);
+	/** Launch waiting to reach Ready before it becomes settings.lastLaunch. */
+	#pendingLaunch: LastLaunch | null = null;
+	/** Detected hardware (null until loaded, or outside Tauri). */
+	hardware = $state<HardwareInfo | null>(null);
+	/** Setup guide popup: opens by itself on the very first launch only; the header "Guide" button reopens it. */
+	guideOpen = $state(false);
+	/** "Help us improve" popup (header button). */
+	helpOpen = $state(false);
 
 	#saveTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -73,6 +87,10 @@ class AppState {
 	get runOk() {
 		return this.runtimeOk && this.modelOk && this.serverOk;
 	}
+	/** Hardware loaded and no NVIDIA GPU found (AMD/Intel/integrated aren't detected yet). */
+	get noNvidiaGpu() {
+		return this.hardware !== null && this.hardware.gpus.length === 0;
+	}
 	get serverRunning() {
 		return isRunning(this.server);
 	}
@@ -84,6 +102,13 @@ class AppState {
 		return `http://${h}:${port}`;
 	}
 
+	#commitLaunch() {
+		if (!this.#pendingLaunch) return;
+		this.settings.lastLaunch = this.#pendingLaunch;
+		this.#pendingLaunch = null;
+		this.save();
+	}
+
 	openChat() {
 		if (this.serverUrl) void api.openExternal(this.serverUrl);
 	}
@@ -91,6 +116,8 @@ class AppState {
 	#onServerState(st: ServerState) {
 		const becameReady = this.server.phase !== 'ready' && st.phase === 'ready';
 		this.server = st;
+		if (st.phase === 'ready') this.#commitLaunch();
+		else if (!isRunning(st)) this.#pendingLaunch = null;
 		if (becameReady && !this.settings.noAutoOpenChat) this.openChat();
 	}
 	/** Favorites first, then alphabetical (scan already sorts by name). */
@@ -102,11 +129,13 @@ class AppState {
 	// ---------- lifecycle ----------
 
 	async init() {
-		const [settings, presets, dataDir] = await Promise.all([
+		const [settings, presets, dataDir, platform] = await Promise.all([
 			api.loadSettings(),
 			api.loadPresets(),
-			api.getDataDir()
+			api.getDataDir(),
+			api.getPlatform()
 		]);
+		this.platform = platform;
 		this.settings = settings;
 		this.settings.theme = applyTheme(settings.theme);
 		this.presets = presets;
@@ -117,8 +146,25 @@ class AppState {
 			state: (st) => this.#onServerState(st)
 		});
 		this.server = await api.getServerState();
-		await Promise.all([this.refreshRuntimes(), this.rescan()]);
+		const [hardware] = await Promise.all([
+			getHardwareInfo(),
+			this.refreshRuntimes(),
+			this.rescan()
+		]);
+		this.hardware = hardware;
+		// GPU detection is NVIDIA-only for now. With no NVIDIA GPU (integrated graphics, or none),
+		// start with GPU off until the first launch; after that the user's choice always stands.
+		if (this.noNvidiaGpu && !this.settings.launchedOnce && this.settings.run.gpu) {
+			this.settings.run.gpu = false;
+			this.save();
+		}
 		this.ready = true;
+		// First launch only: shown once, never again by itself (the Guide button reopens it).
+		if (!this.settings.guideDismissed) {
+			this.guideOpen = true;
+			this.settings.guideDismissed = true;
+			this.save();
+		}
 	}
 
 	/** Debounced so typing in a field doesn't write the file on every keystroke. */
@@ -153,14 +199,12 @@ class AppState {
 		this.save();
 	}
 
-	dismissGuide() {
-		this.settings.guideDismissed = true;
-		this.save();
+	openGuide() {
+		this.guideOpen = true;
 	}
 
-	showGuide() {
-		this.settings.guideDismissed = false;
-		this.save();
+	closeGuide() {
+		this.guideOpen = false;
 	}
 
 	// ---------- runtime ----------
@@ -168,6 +212,21 @@ class AppState {
 	async refreshRuntimes() {
 		const infos = await Promise.all(this.settings.runtimes.map((f) => api.inspectRuntime(f)));
 		this.runtimeInfo = Object.fromEntries(infos.map((i) => [i.folder, i]));
+	}
+
+	/** Looks for `llama-server` / `llama` on PATH. Called by the llama.cpp page and the guide. */
+	async findInstalledRuntimes() {
+		const found = await api.findInstalledRuntimes();
+		this.installedRuntimes = found.filter((r) => !this.settings.runtimes.includes(r.folder));
+	}
+
+	/** Adds a found PATH command and makes it active. */
+	useInstalledRuntime(info: RuntimeInfo) {
+		if (!this.settings.runtimes.includes(info.folder)) this.settings.runtimes.push(info.folder);
+		this.runtimeInfo[info.folder] = info;
+		this.settings.activeRuntime = info.folder;
+		this.installedRuntimes = this.installedRuntimes.filter((r) => r.folder !== info.folder);
+		this.save();
 	}
 
 	async addRuntime(folder: string) {
@@ -183,6 +242,8 @@ class AppState {
 		delete this.runtimeInfo[folder];
 		if (this.settings.activeRuntime === folder) this.settings.activeRuntime = null;
 		this.save();
+		// A removed PATH command can be offered again.
+		void this.findInstalledRuntimes();
 	}
 
 	setActiveRuntime(folder: string) {
@@ -225,12 +286,14 @@ class AppState {
 
 	// ---------- presets ----------
 
-	savePreset(name: string) {
+	savePreset(name: string): Preset | null {
 		const model = this.settings.selectedModel;
-		if (!model || !name.trim()) return;
+		if (!model || !name.trim()) return null;
 		const run = sanitize($state.snapshot(this.settings)).run;
-		this.presets.push({ id: crypto.randomUUID(), name: name.trim(), model, ...run });
+		const preset: Preset = { id: crypto.randomUUID(), name: name.trim(), model, ...run };
+		this.presets.push(preset);
 		void this.#savePresets();
+		return preset;
 	}
 
 	applyPreset(p: Preset) {
@@ -241,11 +304,47 @@ class AppState {
 			gpu: p.gpu,
 			extraArgs: p.extraArgs,
 			mmproj: p.mmproj ?? '',
-			templateMode: p.templateMode ?? 'model',
-			templateText: p.templateText ?? '',
 			templateFile: p.templateFile ?? ''
 		};
 		this.save();
+	}
+
+	/** Preset whose settings match exactly, else the model's name. */
+	#launchName(s: Settings): string {
+		const r = s.run;
+		const p = this.presets.find(
+			(p) =>
+				p.model === s.selectedModel &&
+				p.ctxSize === r.ctxSize &&
+				p.gpu === r.gpu &&
+				p.extraArgs === r.extraArgs &&
+				(p.mmproj ?? '') === r.mmproj &&
+				(p.templateFile ?? '') === r.templateFile
+		);
+		if (p) return p.name;
+		const m = this.models.find((m) => m.path === s.selectedModel);
+		return m?.name ?? s.selectedModel?.split(/[\\/]/).pop() ?? 'Model';
+	}
+
+	/** Puts the last launch's model, run settings and port back into the form. */
+	loadLastLaunch() {
+		const l = this.settings.lastLaunch;
+		if (!l) return;
+		this.settings.selectedModel = l.model;
+		this.settings.run = {
+			ctxSize: l.ctxSize,
+			gpu: l.gpu,
+			extraArgs: l.extraArgs,
+			mmproj: l.mmproj ?? '',
+			templateFile: l.templateFile ?? ''
+		};
+		if (l.port) this.settings.server.port = l.port;
+		this.save();
+	}
+
+	async startLastLaunch() {
+		this.loadLastLaunch();
+		await this.start();
 	}
 
 	deletePreset(id: string) {
@@ -267,8 +366,6 @@ class AppState {
 			gpu: s.run.gpu,
 			runExtraArgs: s.run.extraArgs,
 			mmproj: s.run.mmproj,
-			templateMode: s.run.templateMode,
-			templateText: s.run.templateText,
 			templateFile: s.run.templateFile
 		};
 	}
@@ -298,6 +395,7 @@ class AppState {
 		if (this.serverRunning) return;
 		this.busy = true;
 		this.consoleLines = [];
+		const snap = sanitize($state.snapshot(this.settings));
 		const res = await api.startServer(this.#request());
 		// Process output may already have arrived while starting: checks go on top.
 		this.consoleLines.unshift(
@@ -305,11 +403,24 @@ class AppState {
 		);
 		if (res.error) {
 			this.#print({ tone: 'error', text: res.error });
-		} else if (!this.settings.launchedOnce) {
-			this.settings.launchedOnce = true;
-			this.save();
+		} else {
+			// Remembered once the server reaches Ready (see #onServerState).
+			if (snap.selectedModel) {
+				this.#pendingLaunch = {
+					name: this.#launchName(snap),
+					model: snap.selectedModel,
+					port: snap.server.port,
+					...snap.run
+				};
+			}
+			if (!this.settings.launchedOnce) {
+				this.settings.launchedOnce = true;
+				this.save();
+			}
 		}
 		this.server = res.state;
+		// A tiny model can reach Ready before startServer returns.
+		if (this.server.phase === 'ready') this.#commitLaunch();
 		this.busy = false;
 	}
 

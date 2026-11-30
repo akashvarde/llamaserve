@@ -1,5 +1,5 @@
 <!--
-  Step 3 (Server): server settings row, model + launch settings, presets, Start/Stop, live console.
+  Step 3 (Launch): server settings row, model + launch settings, presets, Start/Stop, live console.
   "Check" is a dry run; "Start" runs the same checks, then launches.
 -->
 <script lang="ts">
@@ -21,8 +21,9 @@
 	import Button from '#lib/components/common/Button.svelte';
 	import Panel from '#lib/components/common/Panel.svelte';
 	import ServerSettingsRow from '#lib/components/ServerSettingsRow.svelte';
+	import ChatTemplateField from '#lib/components/ChatTemplateField.svelte';
 	import { app, type ConsoleLine } from '#lib/stores/app.svelte.js';
-	import type { Preset, ServerPhase, TemplateMode } from '#lib/api/types.js';
+	import type { Preset, ServerPhase } from '#lib/api/types.js';
 	import { cn } from '#lib/utils.js';
 	import { baseName, inputClass } from '#lib/helpers.js';
 
@@ -34,12 +35,6 @@
 
 	let favs = $derived(new Set(app.settings.favorites));
 	let mmprojSuggestions = $derived(app.selectedModel?.mmprojCandidates ?? []);
-
-	const templateModes: { id: TemplateMode; label: string }[] = [
-		{ id: 'model', label: 'From model' },
-		{ id: 'text', label: 'Text' },
-		{ id: 'file', label: 'File' }
-	];
 
 	function setMmproj(path: string) {
 		app.settings.run.mmproj = path;
@@ -53,15 +48,6 @@
 		if (f) setMmproj(f);
 	}
 
-	async function browseTemplate() {
-		const f = await pickFile('Select a chat template', [
-			{ name: 'Jinja template', extensions: ['jinja', 'j2', 'txt'] }
-		]);
-		if (f) {
-			app.settings.run.templateFile = f;
-			save();
-		}
-	}
 	let modelMissing = $derived(!!app.settings.selectedModel && !app.selectedModel);
 
 	const toneClass: Record<ConsoleLine['tone'], string> = {
@@ -179,6 +165,13 @@
 						</span>
 						{app.settings.run.gpu ? 'Enabled' : 'Disabled (CPU only)'}
 					</button>
+					{#if app.noNvidiaGpu}
+						<span class="block text-xs text-muted-foreground">
+							{app.settings.run.gpu
+								? 'No NVIDIA GPU detected. With integrated graphics (most laptops), turning the GPU off is usually faster.'
+								: 'No NVIDIA GPU detected, so the GPU is off. Have a separate AMD or Intel graphics card? Turn it on.'}
+						</span>
+					{/if}
 				</div>
 			</div>
 
@@ -221,66 +214,19 @@
 				</span>
 			</div>
 
-			<!-- Chat template override -->
-			<div class="space-y-1.5">
-				<span class="block text-xs font-medium text-muted-foreground uppercase">Chat template</span>
-				<div class="inline-flex rounded-md border bg-background p-0.5" role="radiogroup">
-					{#each templateModes as m (m.id)}
-						<button
-							type="button"
-							role="radio"
-							aria-checked={app.settings.run.templateMode === m.id}
-							class={cn(
-								'rounded px-3 py-1 text-xs font-medium transition-colors',
-								app.settings.run.templateMode === m.id
-									? 'bg-secondary text-foreground shadow-sm'
-									: 'text-muted-foreground hover:text-foreground'
-							)}
-							onclick={() => {
-								app.settings.run.templateMode = m.id;
-								save();
-							}}
-						>
-							{m.label}
-						</button>
-					{/each}
-				</div>
-				{#if app.settings.run.templateMode === 'text'}
-					<textarea
-						class="{inputClass} min-h-20 font-mono text-xs"
-						placeholder="A built-in name like chatml, llama3, gemma… or a full Jinja template"
-						bind:value={app.settings.run.templateText}
-						oninput={save}></textarea>
-					<span class="block text-xs text-muted-foreground">Sent as --chat-template.</span>
-				{:else if app.settings.run.templateMode === 'file'}
-					<div class="flex gap-2">
-						<input
-							class="{inputClass} font-mono text-xs"
-							placeholder="Path to a .jinja file"
-							bind:value={app.settings.run.templateFile}
-							oninput={save}
-						/>
-						<Button onclick={browseTemplate}><FolderOpen class="size-3.5" /> Browse</Button>
-					</div>
-					<span class="block text-xs text-muted-foreground">Sent as --chat-template-file.</span>
-				{:else if app.selectedModel?.chatTemplate === false}
-					<span class="block text-xs text-warning">
-						This GGUF has no chat template embedded, so chat may not work. Choose Text or File.
-					</span>
-				{:else}
-					<span class="block text-xs text-muted-foreground">
-						Uses the template stored in the GGUF (recommended).
-					</span>
-				{/if}
-			</div>
+			<ChatTemplateField />
 
 			<label class="block space-y-1.5">
-				<span class="text-xs font-medium text-muted-foreground uppercase">Extra args</span>
+				<span class="text-xs font-medium text-muted-foreground uppercase">Launch args</span>
 				<textarea
 					class="{inputClass} min-h-20 font-mono"
-					placeholder="e.g. --jinja --temp 1.0 --top-k 64"
+					placeholder="--temp 1.0 --top-k 64"
 					bind:value={app.settings.run.extraArgs}
 					oninput={save}></textarea>
+				<span class="block text-xs text-muted-foreground">
+					Put any other llama-server flags here. They're added to the launch command and saved with
+					the preset.
+				</span>
 			</label>
 
 			<div class="flex items-center gap-2 border-t pt-4">
@@ -312,7 +258,11 @@
 		</div>
 	</Panel>
 
-	<Panel title="Presets" description="Click to load, then Start." class="col-span-2">
+	<Panel
+		title="Presets"
+		description="Save a configuration to quick launch it later. Click one to load it, then Start."
+		class="col-span-2"
+	>
 		{#if app.presets.length === 0}
 			<p
 				class="rounded-md border border-dashed px-4 py-6 text-center text-sm text-muted-foreground"
@@ -332,7 +282,7 @@
 							<div class="truncate text-xs text-muted-foreground">
 								{presetModelName(p)} · ctx {p.ctxSize ?? 'default'} · GPU {p.gpu
 									? 'on'
-									: 'off'}{p.mmproj ? ' · vision' : ''}{p.templateMode && p.templateMode !== 'model'
+									: 'off'}{p.mmproj ? ' · vision' : ''}{p.templateFile?.trim()
 									? ' · custom template'
 									: ''}
 							</div>

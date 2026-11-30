@@ -412,3 +412,86 @@ The probe read 64 bytes and hung up, so the server got "connection reset by peer
 - **⚙ settings button** in the step card is now a bordered button (secondary style), not a bare icon.
 
 **Verified (real app, fake llama-server, fake `xdg-open` that records URLs):** Start → Ready → `http://127.0.0.1:4444` opened automatically; clicking "Online :4444" opened it again; unticking the checkbox saved `noAutoOpenChat: true`; Stop + Start → nothing opened. `lint`, `check`, `clippy -D warnings`: clean.
+
+---
+
+## Module 10: Windows release pipeline, license
+
+- **License:** Apache-2.0. Added `LICENSE` (official text) and `NOTICE`; `license` + `repository` fields in `package.json` and `Cargo.toml`. The installer shows the license page (`bundle.licenseFile`).
+- **Bundle:** `targets: ["nsis"]` (was `"all"`, which also built an MSI we don't need). NSIS `installMode: currentUser` → installs to `%LOCALAPPDATA%\llamaserve`, no admin prompt. Publisher, copyright, homepage set.
+- **Data folder for installed builds:** if `uninstall.exe` sits next to the exe, settings go to `%APPDATA%\com.breakingbad.llamaserve` instead of the install folder. Reason (checked in Tauri's `installer.nsi`): the uninstaller only removes the files it installed plus `$APPDATA\<identifier>` when "Delete the application data" is ticked, so data inside the install folder would be left behind and the checkbox would do nothing. The portable exe keeps `data\` next to itself.
+- **`.github/workflows/release.yml`:** on a `v*` tag (or manual run): `windows-latest`, Node LTS, Rust stable + cache, `npm ci`, `tauri-apps/tauri-action@v1` → **draft** release with the setup.exe, then the bare exe is uploaded as `…_x64-portable.exe`. Fails early if the tag ≠ `package.json` version.
+- **`docs/RELEASING.md`:** one-time GitHub settings, release steps, data-folder table, code-signing plan (SignPath Foundation first, Certum as fallback; Azure Artifact Signing isn't open to individuals in India).
+- **Cleanup:** removed the leftover `src/routes/run/` page (Run was merged into Server in Module 7).
+
+**Verified:** `cargo clippy -D warnings`, `cargo test`, `npm run check`, `npm run lint`, `npm run build` on Linux. The Windows build itself runs only in CI (no Windows toolchain here); first real check is the v0.1.0 workflow run.
+
+---
+
+## Module 11: App icon, setup guide popup, renames
+
+- **Icon:** the llama-under-the-cloche icon in every size Tauri needs (`src-tauri/icons/`, made with `tauri icon` from `docs/brand/llamaserve-icon-1024.png`), in the header (replacing the orange dot) and as the webview favicon (`static/llamaserve-icon.svg`). `build.rs` now reruns when `icons/` changes, because the window/taskbar icon is baked in at compile time and `tauri dev` would otherwise keep the old one.
+- **Setup guide (`SetupGuide.svelte`)**, a popup opened from the header **Guide** button (left of the theme toggle) and by itself on the very first launch only. Screens:
+  - **Welcome:** logo, what llamaserve is, what it gives you, **Get started**.
+  - **1 · llama.cpp:** "I already have it" or "I need to install it". Install = a button to llama.cpp's official install page plus a GPU tip, then **Select the folder where you installed llama.cpp** (checked right away).
+  - **2 · Models:** "I have GGUF files" or "I need a model". Need = a table of starter GGUFs by machine (8 GB RAM CPU → Qwen3.5 2B; 16 GB RAM CPU → Gemma 4 E2B/E4B; 8 GB VRAM → Gemma 4 E4B; 12–16 GB VRAM → Gemma 4 12B), linking to the Hugging Face model pages, with the row that fits this PC highlighted. Then **Select the folder that contains your model (GGUF) files**; found models show in the same table as the Models page (`ModelTable.svelte`, shared).
+  - **3 · Launch:** model, port (1122 suggested on first run), GPU toggle, open-chat checkbox → **Save settings & launch**.
+  - **Saved:** "Preset saved · launching" with the preset card and live status, then **Go to the Launch page**.
+  - The guide never downloads or installs anything. The starter list lives in `src/lib/recommendations.ts`.
+- Replaced the old inline "How it works" panel (`Guide.svelte`, removed).
+- **Renames (labels only, routes unchanged):** step 1 "Runtime" → **llama.cpp**, step 3 "Server" → **Launch**.
+- Dropped the GitHub Pages website for now (app code only).
+
+### Title bar merged into the header
+
+- **Windows:** native title bar off via `src-tauri/tauri.windows.conf.json` (`decorations: false`; Tauri merges this file only when building for Windows). Our header is the title bar: drag to move, double-click to maximize, and `WindowControls.svelte` adds minimize / maximize-restore / close at the right (close hover is Windows red). Window shadow and resize edges stay on (Tauri default).
+- **macOS:** `tauri.macos.conf.json` sets `titleBarStyle: "Overlay"` + `hiddenTitle`, so the native traffic lights sit inside our header (left padding leaves room for them).
+- **Linux:** unchanged, native title bar. No Linux config file, nothing to break.
+- The header is sticky, so the buttons never scroll away, and the setup guide's overlay starts below it so the window can still be moved or closed while the guide is open.
+- New Rust command `get_platform` (`std::env::consts::OS`) tells the UI which style to use. Capability adds `core:window:allow-start-dragging`, `allow-minimize`, `allow-toggle-maximize`, `allow-close`, `allow-is-maximized`.
+
+---
+
+## Module 12: llama.cpp already on this PC (PATH runtimes) + build numbers
+
+- **A runtime can now be a command name** (`llama-server` or `llama`) as well as a folder. Entries without a path separator are commands; old settings (all folders) load unchanged.
+- **Detection = just try it:** `<name> --version`, hidden window on Windows, 4 s timeout. If it runs, it's installed. No PATH scanning or environment variables: the OS resolves the name the same way a terminal does (llama.app's script in WindowsApps, winget, Homebrew…).
+- **Build numbers:** every runtime, folder or command, is probed once with `--version`; the build (e.g. `b9204`) shows on the llama.cpp page, in the step 1 card and in the Check/Start output (`Runtime: llama (on PATH) · b9204`).
+- **"Found llama.cpp on this PC · Use this"** row (`FoundRuntimes.svelte`) on the llama.cpp page and in step 1 of the setup guide. One click adds it and makes it active; nothing is added without a click.
+- **Launch pipeline:** command runtimes run by name with no working dir (`LaunchSpec.cwd` is now optional); folder runtimes still run inside their folder. Arguments are unchanged: `llama-server …` or `llama serve …`.
+- New Rust command `find_installed_runtimes`; `RuntimeInfo` gained `source` (`folder` | `path`) and `version`.
+- Tests: command vs folder, missing command = not found, version-line parsing, probing a real program. 30 Rust tests pass.
+
+### Help us improve + What's new
+
+- Header **Help us improve** button (left of Guide) opens `HelpPanel.svelte`: a short "we need your help" note, **Report an issue** (GitHub new-issue page, or Email: copies the address, no mail-app opener), **Star llamaserve on GitHub**, and **What's new**.
+- What's new is feature-level notes per version in `src/lib/whatsNew.ts` (write them for users, not as a commit log). Nothing is collected or sent.
+
+---
+
+## Quick fixes before the NVIDIA-first release
+
+- **Help panel: Known issues.** Plain-language list in `src/lib/knownIssues.ts` (NVIDIA-only GPU detection, GPU-off default, can't see CUDA/Vulkan/CPU yet + the cudart trap, mmproj mismatch caught only at launch, `mtp-` helper files in the model list, no live graphs, unsigned exe, no Win11 snap menu, macOS/Linux not released). Remove entries as they get fixed.
+- **Hardware bar:** GPU/VRAM/Driver show "Not detected · NVIDIA only for now" instead of a warning-coloured "missing"; CUDA shows "Not used · needs an NVIDIA GPU". Hardware is now loaded once into the store (`app.hardware`) and shared by the bar and the guide.
+- **GPU default:** with no NVIDIA GPU detected, the GPU switch starts off until the first launch (integrated graphics are slower with it on); after that the user's choice always stands. A hint under the switch (Launch page and guide) explains it.
+- **Build number parsing** matches current llama.cpp output: `version: 1.1.0 (build 9204, commit …)` → `b9204`.
+
+### Verified against real llama.cpp (built from source, commit 9a278b0)
+
+Raw commands: `llama-server --version`, `llama --version`, `llama version`, `llama serve --version` all print the version; `llama-server --list-devices` and `llama serve --list-devices` work; `llama --list-devices` is an error (`unknown command`), so device checks must use `llama serve --list-devices`.
+
+`cargo test e2e -- --ignored --nocapture --test-threads=1` with `LLAMASERVE_E2E_BIN`, `LLAMASERVE_E2E_MODEL`, `LLAMASERVE_E2E_MODEL_NOTPL` set (see `src-tauri/src/e2e_tests.rs`): **60/60 checks pass** — folder/PATH detection for both binaries, versions, real launches (folder llama-server, folder llama serve, PATH llama-server, PATH llama serve) reaching Ready with `/health` 200 and a real `/v1/chat/completions` reply, stop freeing the port, GPU off (`--device none`), Text and File chat templates, template warning, port-in-use and removed-command errors.
+
+### Quick fix: chat template is one optional file
+
+- Dropped the From model / Text / File switch. **Chat template** is now one optional `.jinja` path: empty = template inside the GGUF (no flag), set = `--chat-template-file`.
+- Why Text went: with Jinja on (llama-server default) `--chat-template gemma` is treated as the template itself, so every prompt became the literal word `gemma` (checked with `/apply-template`). Built-in names only work with `--no-jinja`, and the `gemma` one is the old Gemma 2/3 format anyway. Power users can still put `--no-jinja --chat-template <name>` in Extra args.
+- The guide shows the same field under the model picker, only when the selected GGUF has no template.
+- Removed `templateMode` / `templateText` (settings, presets, RunRequest). Unreleased, so no migration.
+
+### Quick add: Last launched bar
+
+- `settings.lastLaunch` (Rust `LastLaunch`): name, model, port and run settings of the last launch that reached **Ready**. Written in `#onServerState` (or right after `startServer` if a tiny model is already Ready); a launch that exits before Ready is dropped.
+- Name = the preset whose settings match exactly, else the model name.
+- `LastLaunchBar.svelte` as its own **Last launched** section in the layout, between System info and the 3 steps (visible on every tab), only once `lastLaunch` exists. Click = `loadLastLaunch()` (model, run settings, port into the form). Start = load + `start()`. Running: shows "Running · port N" and Stop; starting: spinner + Stop.
+- Presets panel hint: "Save a configuration to quick launch it later."

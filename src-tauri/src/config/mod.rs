@@ -1,8 +1,11 @@
 //! Settings + presets, stored as plain JSON in a portable `data/` folder.
 //!
 //! - Dev build: `<project>/data/`
-//! - Release build: `<folder of the .exe>/data/`. Falls back to the OS app-data dir
-//!   only if that folder isn't writable (e.g. installed under Program Files).
+//! - Installed build (an `uninstall.exe` sits next to the .exe): the OS app-data dir
+//!   (`%APPDATA%\com.breakingbad.llamaserve` on Windows), so updates never touch it and
+//!   the uninstaller's "Delete the application data" box really removes it.
+//! - Portable build (bare .exe): `<folder of the .exe>/data/`. Falls back to the OS
+//!   app-data dir if that folder isn't writable.
 //!
 //! Saves are atomic (write temp file -> rename over the real one), so a crash
 //! mid-save can't leave a half-written file. A file that fails to parse is renamed
@@ -41,6 +44,23 @@ pub struct Settings {
     /// Open llama-server's built-in chat in the browser when the server becomes ready.
     /// Stored inverted so a missing field (old settings files) means "on".
     pub no_auto_open_chat: bool,
+    /// Settings of the last launch that reached Ready (the "Last launched" bar).
+    pub last_launch: Option<LastLaunch>,
+}
+
+/// What the "Last launched" bar shows and restores: model, port and run settings.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct LastLaunch {
+    /// Matching preset's name, else the model's name.
+    pub name: String,
+    pub model: String,
+    pub port: u16,
+    pub ctx_size: Option<u32>,
+    pub gpu: bool,
+    pub extra_args: String,
+    pub mmproj: String,
+    pub template_file: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -70,22 +90,8 @@ pub struct RunSettings {
     pub extra_args: String,
     /// Vision projector file -> `--mmproj`. Empty = off.
     pub mmproj: String,
-    pub template_mode: TemplateMode,
-    /// `--chat-template` value: a built-in name (e.g. "chatml") or a full Jinja template.
-    pub template_text: String,
-    /// `--chat-template-file` path (.jinja).
+    /// `--chat-template-file` path (.jinja). Empty = template embedded in the GGUF.
     pub template_file: String,
-}
-
-/// Where the chat template comes from.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum TemplateMode {
-    /// Embedded in the GGUF (llama-server default, no flag).
-    #[default]
-    Model,
-    Text,
-    File,
 }
 
 impl Default for RunSettings {
@@ -95,8 +101,6 @@ impl Default for RunSettings {
             gpu: true,
             extra_args: String::new(),
             mmproj: String::new(),
-            template_mode: TemplateMode::Model,
-            template_text: String::new(),
             template_file: String::new(),
         }
     }
@@ -118,10 +122,6 @@ pub struct Preset {
     #[serde(default)]
     pub mmproj: String,
     #[serde(default)]
-    pub template_mode: TemplateMode,
-    #[serde(default)]
-    pub template_text: String,
-    #[serde(default)]
     pub template_file: String,
 }
 
@@ -142,25 +142,33 @@ pub struct DataDir(pub PathBuf);
 
 impl DataDir {
     pub fn resolve(app: &AppHandle) -> Self {
+        let fallback = app
+            .path()
+            .app_data_dir()
+            .unwrap_or_else(|_| std::env::temp_dir().join("llamaserve"));
+
         let preferred = if cfg!(debug_assertions) {
             // <project>/src-tauri -> <project>/data
             let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
             manifest.parent().unwrap_or(manifest).join("data")
         } else {
-            std::env::current_exe()
+            let exe_dir = std::env::current_exe()
                 .ok()
-                .and_then(|exe| exe.parent().map(|p| p.join("data")))
-                .unwrap_or_else(|| PathBuf::from("data"))
+                .and_then(|exe| exe.parent().map(Path::to_path_buf))
+                .unwrap_or_else(|| PathBuf::from("."));
+            if exe_dir.join("uninstall.exe").exists() {
+                // Installed via the setup.exe -> keep data out of the install folder.
+                if is_writable(&fallback) {
+                    return Self(fallback);
+                }
+            }
+            exe_dir.join("data")
         };
 
         if is_writable(&preferred) {
             return Self(preferred);
         }
 
-        let fallback = app
-            .path()
-            .app_data_dir()
-            .unwrap_or_else(|_| std::env::temp_dir().join("llamaserve"));
         log::warn!(
             "data folder {} not writable, using {}",
             preferred.display(),

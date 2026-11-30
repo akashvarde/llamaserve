@@ -3,8 +3,8 @@ name = "llamaserve"
 version = "0.1.0"
 description = "Local llama-server launcher and monitor"
 authors = ["Akash Varde"]
-license = ""
-repository = ""
+license = "Apache-2.0"
+repository = "https://github.com/akashvarde/llamaserve"
 edition = "2024"
 rust-version = "1.95"
 

@@ -1,16 +1,12 @@
 // Mirrors the Rust structs (serde camelCase). Keep in sync with src-tauri/src/*/mod.rs.
 
 export type ServerSettings = { host: string; port: number; extraArgs: string };
-export type TemplateMode = 'model' | 'text' | 'file';
 
 /** Per-model launch options; saved in settings and in each preset. */
 export type ModelOptions = {
 	/** Vision projector path -> --mmproj. '' = off. */
 	mmproj: string;
-	templateMode: TemplateMode;
-	/** --chat-template value: built-in name (e.g. chatml) or full Jinja. */
-	templateText: string;
-	/** --chat-template-file path. */
+	/** --chat-template-file path. '' = template embedded in the GGUF. */
 	templateFile: string;
 };
 
@@ -33,6 +29,8 @@ export type Settings = {
 	launchedOnce: boolean;
 	/** true = don't open the built-in chat when the server becomes ready. */
 	noAutoOpenChat: boolean;
+	/** Last launch that reached Ready; shown as the "Last launched" bar. */
+	lastLaunch: LastLaunch | null;
 };
 
 export type Preset = ModelOptions & {
@@ -44,10 +42,17 @@ export type Preset = ModelOptions & {
 	extraArgs: string;
 };
 
+/** A preset without an id, plus the port: what the "Last launched" bar restores. */
+export type LastLaunch = Omit<Preset, 'id'> & { port: number };
+
 export type RuntimeInfo = {
+	/** The saved runtime entry: a folder path, or a command name on PATH (`llama-server` / `llama`). */
 	folder: string;
+	source: 'folder' | 'path';
 	exe: string | null;
 	kind: 'llama-server' | 'llama-serve' | null;
+	/** Build from `--version`, e.g. "b9204". */
+	version: string | null;
 };
 
 export type ModelFile = {
@@ -90,13 +95,12 @@ export function defaultSettings(): Settings {
 			gpu: true,
 			extraArgs: '',
 			mmproj: '',
-			templateMode: 'model',
-			templateText: '',
 			templateFile: ''
 		},
 		theme: 'dark',
 		guideDismissed: false,
 		launchedOnce: false,
+		lastLaunch: null,
 		noAutoOpenChat: false
 	};
 }

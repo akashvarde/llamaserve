@@ -33,11 +33,21 @@ export const loadSettings = () => safe<Settings>('load_settings', {}, defaultSet
 export const loadPresets = () => safe<Preset[]>('load_presets', {}, []);
 export const getDataDir = () => safe<string>('get_data_dir', {}, '');
 
+/** 'windows' | 'macos' | 'linux'; '' in a plain browser (npm run dev). */
+export const getPlatform = () => safe<string>('get_platform', {}, '');
+
 export const saveSettings = (settings: Settings) => invoke<void>('save_settings', { settings });
 export const savePresets = (presets: Preset[]) => invoke<void>('save_presets', { presets });
 
 export const inspectRuntime = (folder: string) =>
-	safe<RuntimeInfo>('inspect_runtime', { folder }, { folder, exe: null, kind: null });
+	safe<RuntimeInfo>(
+		'inspect_runtime',
+		{ folder },
+		{ folder, source: 'folder', exe: null, kind: null, version: null }
+	);
+
+/** `llama-server` / `llama` commands that already run on this PC (on PATH). */
+export const findInstalledRuntimes = () => safe<RuntimeInfo[]>('find_installed_runtimes', {}, []);
 
 export const scanModels = (dirs: string[]) => safe<ModelFile[]>('scan_models', { dirs }, []);
 

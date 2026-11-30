@@ -30,6 +30,12 @@ pub async fn get_hardware_info() -> HardwareInfo {
 
 // ---------- settings / presets ----------
 
+/// "windows" | "macos" | "linux" — lets the UI pick the right window-controls style.
+#[tauri::command]
+pub fn get_platform() -> &'static str {
+    std::env::consts::OS
+}
+
 #[tauri::command]
 pub fn get_data_dir(data: State<'_, DataDir>) -> String {
     data.0.to_string_lossy().into_owned()
@@ -60,6 +66,12 @@ pub fn save_presets(data: State<'_, DataDir>, presets: Vec<Preset>) -> Result<()
 #[tauri::command]
 pub fn inspect_runtime(folder: String) -> RuntimeInfo {
     runtime::inspect(&folder)
+}
+
+/// `llama-server` / `llama` commands that already run on this machine (on PATH).
+#[tauri::command]
+pub fn find_installed_runtimes() -> Vec<RuntimeInfo> {
+    runtime::find_installed()
 }
 
 #[tauri::command]

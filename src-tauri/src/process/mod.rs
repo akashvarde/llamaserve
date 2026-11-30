@@ -99,7 +99,8 @@ pub type Emit = Arc<dyn Fn(Event) + Send + Sync>;
 pub struct LaunchSpec {
     pub exe: PathBuf,
     pub args: Vec<String>,
-    pub cwd: PathBuf,
+    /// Folder runtimes run inside their folder; PATH commands keep the app's working dir.
+    pub cwd: Option<PathBuf>,
     pub host: String,
     pub port: u16,
     pub display: String,
@@ -169,10 +170,12 @@ impl ServerManager {
 
         let mut cmd = Command::new(&spec.exe);
         cmd.args(&spec.args)
-            .current_dir(&spec.cwd)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        if let Some(cwd) = &spec.cwd {
+            cmd.current_dir(cwd);
+        }
         for (key, _) in std::env::vars_os() {
             if key.to_string_lossy().starts_with(STRIPPED_ENV_PREFIX) {
                 cmd.env_remove(key);
@@ -409,7 +412,7 @@ http.server.HTTPServer(("127.0.0.1", port), H).serve_forever()
         LaunchSpec {
             exe: "python3".into(),
             args,
-            cwd: std::env::temp_dir(),
+            cwd: Some(std::env::temp_dir()),
             host: "127.0.0.1".into(),
             port,
             display: "python3 fake".into(),

@@ -1,9 +1,9 @@
 <!--
-  1 Runtime › 2 Models › 3 Server
+  1 Runtime › 2 Models › 3 Launch
   Steps 1–2 show a tick when done. Step 3 shows the live server status plus controls:
     not ready          → amber "Finish steps 1–2", no buttons (nothing to click that does nothing)
-    never launched     → ⚙ + "Set up ›" (opens the Server page, so the first launch happens there)
-    launched before    → ⚙ + ▶ Start (last settings, then jumps to the Server page for logs)
+    never launched     → ⚙ + "Set up ›" (opens the Launch page, so the first launch happens there)
+    launched before    → ⚙ + ▶ Start (last settings, then jumps to the Launch page for logs)
     starting / loading → ⚙ + ■ Stop
     online             → ⚙ + ■ Stop
   Card body = link to the step's page (hover shows ›). Buttons sit outside the link.
@@ -34,7 +34,9 @@
 			href: resolve('/runtime'),
 			label: 'Runtime',
 			ok: app.runtimeOk,
-			hint: app.activeRuntime?.exe ? baseName(app.activeRuntime.exe) : 'Pick llama.cpp folder'
+			hint: app.activeRuntime?.exe
+				? `llama.cpp · ${baseName(app.activeRuntime.exe)}${app.activeRuntime.version ? ` ${app.activeRuntime.version}` : ''}`
+				: 'llama.cpp · select your folder / installation'
 		},
 		{
 			href: resolve('/models'),
@@ -120,9 +122,9 @@
 
 	<div class={cardClass(serverActive)}>
 		<div class="flex min-w-0 flex-1 items-center gap-3 py-3 pl-4">
-			<a href={serverHref} class={numClass(serverActive)} aria-label="Open Server page">3</a>
+			<a href={serverHref} class={numClass(serverActive)} aria-label="Open Launch tab">3</a>
 			<div class="min-w-0 flex-1">
-				<a href={serverHref} class="block text-sm font-semibold">Server</a>
+				<a href={serverHref} class="block text-sm font-semibold">Launch</a>
 				{#if app.server.phase === 'ready' && app.serverUrl}
 					<button
 						type="button"
@@ -150,7 +152,7 @@
 					</a>
 				{/if}
 			</div>
-			<a href={serverHref} aria-label="Open Server page" class="shrink-0">
+			<a href={serverHref} aria-label="Open Launch tab" class="shrink-0">
 				<ChevronRight
 					class="size-4 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100"
 				/>
@@ -161,8 +163,8 @@
 			<Button
 				size="sm"
 				class="px-2"
-				aria-label="Server settings"
-				title="Server settings"
+				aria-label="Launch settings"
+				title="Launch settings"
 				onclick={() => goto(serverHref)}
 			>
 				<Settings class="size-4" />
@@ -181,8 +183,8 @@
 			<Button
 				size="sm"
 				class="px-2"
-				aria-label="Server settings"
-				title="Server settings"
+				aria-label="Launch settings"
+				title="Launch settings"
 				onclick={() => goto(serverHref)}
 			>
 				<Settings class="size-4" />

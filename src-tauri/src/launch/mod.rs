@@ -5,10 +5,9 @@
 //!   on  -> no flag; llama-server decides offload itself (default -ngl auto)
 //!   off -> `--device none` ("none = don't offload", llama-server --help)
 
-use crate::config::TemplateMode;
 use crate::models::has_chat_template;
 use crate::process::LaunchSpec;
-use crate::runtime::{self, RuntimeKind};
+use crate::runtime::{self, RuntimeKind, RuntimeSource};
 use serde::{Deserialize, Serialize};
 use std::net::TcpListener;
 use std::path::Path;
@@ -17,6 +16,7 @@ use std::path::Path;
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RunRequest {
+    /// Runtime entry: a folder, or a command name on PATH (`llama-server` / `llama`).
     pub runtime_folder: Option<String>,
     pub model: Option<String>,
     pub host: String,
@@ -29,10 +29,6 @@ pub struct RunRequest {
     pub run_extra_args: String,
     #[serde(default)]
     pub mmproj: String,
-    #[serde(default)]
-    pub template_mode: TemplateMode,
-    #[serde(default)]
-    pub template_text: String,
     #[serde(default)]
     pub template_file: String,
 }
@@ -84,17 +80,42 @@ pub fn prepare(req: &RunRequest) -> (RunPlan, Option<LaunchSpec>) {
         }
         Some(info) => match (&info.exe, info.kind) {
             (Some(exe), Some(kind)) => {
-                push(Level::Ok, format!("Runtime: {exe}"));
-                push(Level::Info, format!("Working dir: {}", info.folder));
-                Some((exe.clone(), kind, info.folder.clone()))
+                let version = info
+                    .version
+                    .as_deref()
+                    .map(|v| format!(" · {v}"))
+                    .unwrap_or_default();
+                match info.source {
+                    RuntimeSource::Path => {
+                        push(Level::Ok, format!("Runtime: {exe} (on PATH){version}"));
+                        Some((exe.clone(), kind, None))
+                    }
+                    RuntimeSource::Folder => {
+                        push(Level::Ok, format!("Runtime: {exe}{version}"));
+                        push(Level::Info, format!("Working dir: {}", info.folder));
+                        Some((exe.clone(), kind, Some(info.folder.clone())))
+                    }
+                }
             }
-            _ => {
-                push(
-                    Level::Error,
-                    format!("Runtime: no llama-server found in {}", info.folder),
-                );
-                None
-            }
+            _ => match info.source {
+                RuntimeSource::Path => {
+                    push(
+                        Level::Error,
+                        format!(
+                            "Runtime: `{}` did not run. Is it still installed?",
+                            info.folder
+                        ),
+                    );
+                    None
+                }
+                RuntimeSource::Folder => {
+                    push(
+                        Level::Error,
+                        format!("Runtime: no llama-server found in {}", info.folder),
+                    );
+                    None
+                }
+            },
         },
     };
 
@@ -167,50 +188,27 @@ pub fn prepare(req: &RunRequest) -> (RunPlan, Option<LaunchSpec>) {
     }
 
     // 4c. chat template
-    match req.template_mode {
-        TemplateMode::Model => {
-            if model
-                .as_deref()
-                .and_then(|m| has_chat_template(Path::new(m)))
-                == Some(false)
-            {
-                push(
-                    Level::Warn,
-                    "Chat template: this GGUF has none embedded. Chat may not work; set one under Chat template.".into(),
-                );
-            } else {
-                push(Level::Info, "Chat template: from model".into());
-            }
+    let f = req.template_file.trim();
+    if f.is_empty() {
+        if model
+            .as_deref()
+            .and_then(|m| has_chat_template(Path::new(m)))
+            == Some(false)
+        {
+            push(
+                Level::Warn,
+                "Chat template: this GGUF has none embedded. Replies may be broken; pick a .jinja file under Chat template.".into(),
+            );
+        } else {
+            push(Level::Info, "Chat template: from model".into());
         }
-        TemplateMode::Text => {
-            if req.template_text.trim().is_empty() {
-                push(
-                    Level::Error,
-                    "Chat template: text mode selected but the box is empty.".into(),
-                );
-            } else {
-                push(
-                    Level::Info,
-                    "Chat template: custom text (--chat-template)".into(),
-                );
-            }
-        }
-        TemplateMode::File => {
-            let f = req.template_file.trim();
-            if f.is_empty() {
-                push(
-                    Level::Error,
-                    "Chat template: file mode selected but no file chosen.".into(),
-                );
-            } else if Path::new(f).is_file() {
-                push(
-                    Level::Ok,
-                    format!("Chat template: --chat-template-file {f}"),
-                );
-            } else {
-                push(Level::Error, format!("Chat template: file not found: {f}"));
-            }
-        }
+    } else if Path::new(f).is_file() {
+        push(
+            Level::Ok,
+            format!("Chat template: --chat-template-file {f}"),
+        );
+    } else {
+        push(Level::Error, format!("Chat template: file not found: {f}"));
     }
 
     // 5. env vars that will be stripped
@@ -233,13 +231,9 @@ pub fn prepare(req: &RunRequest) -> (RunPlan, Option<LaunchSpec>) {
 
     // 6. command
     let built = model.as_deref().map(|m| {
-        let (exe_path, kind, _) = exe.clone().unwrap_or_else(|| {
-            (
-                "llama-server".into(),
-                RuntimeKind::LlamaServer,
-                String::new(),
-            )
-        });
+        let (exe_path, kind, _) = exe
+            .clone()
+            .unwrap_or_else(|| ("llama-server".into(), RuntimeKind::LlamaServer, None));
         let args = build_args(kind, m, req);
         let display = display_command(&exe_path, &args);
         (args, display)
@@ -266,7 +260,7 @@ pub fn prepare(req: &RunRequest) -> (RunPlan, Option<LaunchSpec>) {
         (true, Some((exe_path, _, cwd)), Some((args, display))) => Some(LaunchSpec {
             exe: exe_path.into(),
             args: args.clone(),
-            cwd: cwd.into(),
+            cwd: cwd.map(Into::into),
             host: host.to_string(),
             port: req.port,
             display: display.clone(),
@@ -298,20 +292,9 @@ pub fn build_args(kind: RuntimeKind, model: &str, req: &RunRequest) -> Vec<Strin
     if !mmproj.is_empty() {
         args.extend(["--mmproj".into(), mmproj.to_string()]);
     }
-    match req.template_mode {
-        TemplateMode::Model => {}
-        TemplateMode::Text => {
-            let t = req.template_text.trim();
-            if !t.is_empty() {
-                args.extend(["--chat-template".into(), t.to_string()]);
-            }
-        }
-        TemplateMode::File => {
-            let f = req.template_file.trim();
-            if !f.is_empty() {
-                args.extend(["--chat-template-file".into(), f.to_string()]);
-            }
-        }
+    let tpl = req.template_file.trim();
+    if !tpl.is_empty() {
+        args.extend(["--chat-template-file".into(), tpl.to_string()]);
     }
     args.extend([
         "--host".into(),
@@ -398,8 +381,6 @@ mod tests {
             gpu: true,
             run_extra_args: String::new(),
             mmproj: String::new(),
-            template_mode: TemplateMode::Model,
-            template_text: String::new(),
             template_file: String::new(),
         }
     }
@@ -408,25 +389,19 @@ mod tests {
     fn mmproj_and_template_flags() {
         let mut r = req();
         r.mmproj = r"C:\m\mmproj-BF16.gguf".into();
-        r.template_mode = TemplateMode::Text;
-        r.template_text = "chatml".into();
+        r.template_file = "t.jinja".into();
         let a = build_args(RuntimeKind::LlamaServer, "m.gguf", &r);
         assert!(
             a.windows(2)
                 .any(|w| w == ["--mmproj", r"C:\m\mmproj-BF16.gguf"])
         );
-        assert!(a.windows(2).any(|w| w == ["--chat-template", "chatml"]));
-
-        r.template_mode = TemplateMode::File;
-        r.template_file = "t.jinja".into();
-        let a = build_args(RuntimeKind::LlamaServer, "m.gguf", &r);
         assert!(
             a.windows(2)
                 .any(|w| w == ["--chat-template-file", "t.jinja"])
         );
         assert!(!a.contains(&"--chat-template".to_string()));
 
-        r.template_mode = TemplateMode::Model;
+        r.template_file = "  ".into();
         r.mmproj = "  ".into();
         let a = build_args(RuntimeKind::LlamaServer, "m.gguf", &r);
         assert!(
@@ -439,7 +414,6 @@ mod tests {
     fn missing_mmproj_or_template_file_is_an_error() {
         let mut r = req();
         r.mmproj = "/nope/mmproj.gguf".into();
-        r.template_mode = TemplateMode::File;
         r.template_file = "/nope/t.jinja".into();
         let p = plan(&r);
         assert!(
