@@ -1,0 +1,84 @@
+# Builds the Windows installer and attaches it to a DRAFT GitHub Release.
+#
+# How to cut a release (details: docs/RELEASING.md):
+#   1. bump "version" in package.json and src-tauri/Cargo.toml
+#   2. git tag v0.1.0 && git push origin v0.1.0
+#   3. wait for this workflow, check the draft on the Releases page, click Publish
+#
+# Nothing here signs the exe yet. Signing gets added once SignPath/Certum is set up.
+
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Check tag matches app version
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          ver=$(node -p "require('./package.json').version")
+          if [ "${GITHUB_REF_NAME}" != "v${ver}" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match package.json version ${ver}"
+            exit 1
+          fi
+
+      - name: Install frontend deps
+        run: npm ci
+
+      - name: Build and create draft release
+        id: tauri
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: v__VERSION__
+          releaseName: 'llamaserve v__VERSION__'
+          releaseDraft: true
+          prerelease: false
+          releaseBody: |
+            ## Download
+            - **llamaserve_x.y.z_x64-setup.exe** - installer (recommended, no admin needed)
+            - **llamaserve_x.y.z_x64-portable.exe** - single exe, keeps its settings in a `data` folder next to it
+
+            You also need llama.cpp's `llama-server` (any recent build): https://github.com/ggml-org/llama.cpp/releases
+
+            ## Windows SmartScreen
+            This build is not code-signed yet, so Windows may show "Windows protected your PC".
+            Click **More info -> Run anyway**. The source and the build log for this exact file are public in this repo's Actions tab.
+
+      - name: Attach portable exe
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.tauri.outputs.appVersion }}
+          RELEASE_ID: ${{ steps.tauri.outputs.releaseId }}
+        run: |
+          name="llamaserve_${VERSION}_x64-portable.exe"
+          cp src-tauri/target/release/llamaserve.exe "$name"
+          gh api --method POST \
+            -H "Content-Type: application/octet-stream" \
+            "https://uploads.github.com/repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets?name=${name}" \
+            --input "$name" > /dev/null
+          echo "uploaded $name"
